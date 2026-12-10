@@ -81,5 +81,9 @@ mcp: _install
 agent-demo: _install
     npx tsx src/agent/demo.ts
 
+# An LLM (Gemini, GEMINI_API_KEY) that only knows the MANDATE MCP tools.
+llm-agent task: _install
+    npx tsx src/agent/llmAgent.ts "{{task}}"
+
 clean:
     @rm -rf node_modules dist

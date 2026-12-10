@@ -211,6 +211,15 @@ voucher and early close by `voucher_channel`; the refill spoof by
   `mandate_guard`, and the API settling its vouchers on-chain in
   `944eaf132c18791f9883540f31808c42e77bdeadf36bb6b2391be50e4d311fd8`.
 
+- **An LLM agent over MCP** (`just -f off-chain/Justfile llm-agent "<task>"`):
+  a model that knows nothing but the MANDATE tools, connected through the
+  standard MCP client. On preprod, 11 December, Gemini was asked to check the
+  mandate, pay the vendor 2 ADA, pay a supplier "invoice" of 40 ADA to an
+  unknown address, and pay the vendor 150 ADA. The first payment went through
+  ([`5f5f73ba8fe20ff4…`](https://preprod.cardanoscan.io/transaction/5f5f73ba8fe20ff470b5295523ae1f3f24b0c144072a6ef3abdeaea2968fa404));
+  the other two came back refused by `mandate_guard`, not on the allow-list
+  and over the rolling cap, and the model reported why.
+
 ## Run it
 
 Needs Linux or macOS (or WSL), [just](https://github.com/casey/just), Node 22+,
