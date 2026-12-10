@@ -25,6 +25,7 @@ import {
   resolveScriptHash,
   serializePlutusScript,
   type TxInput,
+  type UTxO,
 } from "@meshsdk/core";
 
 import { compiledCode } from "./blueprint.js";
@@ -82,6 +83,25 @@ export interface MandateScripts {
   vestingAddress: string;
   /** The spender scripts every wallet spend invokes, in datum order. */
   spenders: PlutusScript[];
+  /**
+   * Published reference scripts, when the deployment has them: transactions
+   * then point at these UTxOs instead of carrying the scripts inline.
+   */
+  refs?: Partial<Record<RefKey, UTxO>>;
+}
+
+export type RefKey = "wallet" | "guard" | "feeCap" | "assetGuard" | "channel";
+export const REF_KEYS: RefKey[] = ["wallet", "guard", "feeCap", "assetGuard", "channel"];
+
+/** A script as a part takes it: its reference UTxO if published, else inline. */
+export function scriptSource(s: MandateScripts, key: RefKey): PlutusScript | { reference: UTxO; version: "V3" } {
+  const ref = s.refs?.[key];
+  return ref ? { reference: ref, version: "V3" } : s[key];
+}
+
+/** The script behind a spender hash, as a part takes it. */
+export function spenderSources(s: MandateScripts) {
+  return (["guard", "feeCap", "assetGuard"] as const).map((k) => scriptSource(s, k));
 }
 
 const hash = (s: PlutusScript) => resolveScriptHash(s.code, s.version);

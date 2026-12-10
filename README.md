@@ -177,8 +177,12 @@ budget as the ledger recorded it):
 
 The heaviest spend (a channel open, four scripts) uses about 15% of the
 per-transaction memory budget and 7% of its CPU budget.
-Size is the tighter limit today, because every script travels inline in the
-witness set; moving them to reference scripts is the next step.
+Size was the tighter limit: with every script inline, a channel open came to
+15,786 bytes of the 16,384 allowed. The deployment now publishes the wallet,
+guard, fee cap, asset guard and channel scripts once as reference scripts
+(`just -f off-chain/Justfile publish-refs`, recorded in `deployments/preprod.json`),
+and the SDK points at them. The same payment through all three spenders then
+takes [1,122 bytes and a 0.592 ADA fee](https://preprod.cardanoscan.io/transaction/50b5ed160cb6bb0b0db16d1ec62828067d25e54cbb36dad145268823b0787fb8).
 
 And the attacks, evaluated by the real validators against the live preprod
 UTxOs (`just -f off-chain/Justfile attacks`, results in

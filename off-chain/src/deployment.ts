@@ -7,7 +7,7 @@
 import { deserializeDatum, type IFetcher, type UTxO } from "@meshsdk/core";
 
 import { type ChannelDatum, decodeChannelDatum, type GuardState, guardStateInWallet } from "./datum.js";
-import { type MandateConfig, type MandateScripts, mandateScripts } from "./scripts.js";
+import { type MandateConfig, type MandateScripts, mandateScripts, REF_KEYS, type RefKey } from "./scripts.js";
 
 export interface Deployment {
   network: "preprod";
@@ -35,6 +35,23 @@ export interface Deployment {
   budget: { total: string; startTime: number; endTime: number; recoveryTime: number };
   scripts: Record<string, string>;
   txs: Record<string, string>;
+  /** Published reference scripts, as `txHash#index`. */
+  refs?: Partial<Record<RefKey, string>>;
+}
+
+/** Attach the deployment's published reference scripts to `s`. */
+export async function loadRefs(fetcher: IFetcher, d: Deployment, s: MandateScripts): Promise<MandateScripts> {
+  if (!d.refs || s.refs) return s;
+  const refs: Partial<Record<RefKey, UTxO>> = {};
+  for (const key of REF_KEYS) {
+    const at = d.refs[key];
+    if (!at) continue;
+    const [txHash, index] = at.split("#");
+    const utxo = (await fetcher.fetchUTxOs(txHash)).find((u) => u.input.outputIndex === Number(index));
+    if (utxo) refs[key] = utxo;
+  }
+  s.refs = refs;
+  return s;
 }
 
 export function configOf(d: Deployment): MandateConfig {
@@ -71,6 +88,7 @@ export interface LiveState {
 }
 
 export async function readLive(fetcher: IFetcher, d: Deployment, s: MandateScripts): Promise<LiveState> {
+  await loadRefs(fetcher, d, s);
   const [walletUtxos, settingsUtxos, channelUtxos, vestingUtxos] = await Promise.all([
     fetcher.fetchAddressUTxOs(s.walletAddress, s.walletUnit),
     fetcher.fetchAddressUTxOs(d.settings.address, d.settings.unit),

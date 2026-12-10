@@ -7,7 +7,6 @@
 
 import {
   claimParts,
-  invokeWithdrawalScript,
   launchParts,
   lockParts,
   registerWithdrawalScript,
@@ -16,6 +15,7 @@ import {
   walletConfigToData,
   walletDatumToData,
   walletDepositParts,
+  walletDepositRedeemer,
   walletMintParts,
   walletUpdatePermissionsParts,
   walletSpendRedeemer,
@@ -31,6 +31,8 @@ import {
   spend,
   type UTxO,
   validity,
+  withdrawal,
+  mConStr0,
 } from "@meshsdk/core";
 
 import {
@@ -40,7 +42,7 @@ import {
   type GuardState,
   redeemRedeemer,
 } from "./datum.js";
-import { type MandateScripts, walletDatum } from "./scripts.js";
+import { type MandateScripts, scriptSource, spenderSources, walletDatum } from "./scripts.js";
 import { advance } from "./velocity.js";
 import { channelIdOf, type Voucher } from "./voucher.js";
 
@@ -120,14 +122,38 @@ export function addSpenderParts(s: MandateScripts, p: {
   });
 }
 
-/** Anyone may top the wallet up (it has no depositor scripts). */
+/**
+ * Anyone may top the wallet up (it has no depositor scripts): the library's
+ * `Deposit`, with the wallet script inline or from its reference UTxO.
+ */
 export function fundParts(s: MandateScripts, walletUtxo: UTxO, guardState: GuardState, amount: bigint): PartEntry[] {
-  return walletDepositParts({
-    script: s.wallet,
-    walletUtxo,
-    datum: walletDatum(s, guardState),
-    deposit: lovelace(amount),
-  });
+  if (!s.refs?.wallet) {
+    return walletDepositParts({
+      script: s.wallet,
+      walletUtxo,
+      datum: walletDatum(s, guardState),
+      deposit: lovelace(amount),
+    });
+  }
+  return [
+    spend.plutus({
+      utxo: walletUtxo,
+      script: scriptSource(s, "wallet"),
+      redeemer: { data: (tx) => walletDepositRedeemer(tx.output("wallet")) },
+    }),
+    output({
+      label: "wallet",
+      address: walletUtxo.output.address,
+      value: plusLovelace(walletUtxo.output.amount, amount),
+      datum: { type: "inline", data: walletDatumToData(walletDatum(s, guardState)) },
+    }),
+  ];
+}
+
+function plusLovelace(amount: Asset[], n: bigint): Asset[] {
+  return amount.map((a) =>
+    a.unit === "lovelace" ? { unit: "lovelace", quantity: (BigInt(a.quantity) + n).toString() } : a,
+  );
 }
 
 /**
@@ -269,11 +295,13 @@ function walletSpend(
     next,
     parts: [
       p.signers.map((keyHash) => guard.pubKey({ keyHash })),
-      s.spenders.map(invokeWithdrawalScript),
+      spenderSources(s).map((script) =>
+        withdrawal.plutus({ script, redeemer: { data: mConStr0([]) }, amount: 0n }),
+      ),
       validity({ from: p.window.validFrom, until: p.window.validUntil }),
       spend.plutus({
         utxo: p.walletUtxo,
-        script: s.wallet,
+        script: scriptSource(s, "wallet"),
         redeemer: { data: walletSpendRedeemer() },
       }),
       referenceInput({ utxo: p.settingsUtxo }),
@@ -342,7 +370,7 @@ export function redeemVoucherParts(
   return [
     spend.plutus({
       utxo: p.channelUtxo,
-      script: s.channel,
+      script: scriptSource(s, "channel"),
       redeemer: { data: redeemRedeemer(p.voucher.cumulative, p.voucher.signature) },
     }),
     guard.pubKey({ keyHash: p.datum.payee }),
@@ -367,7 +395,7 @@ export function closeChannelParts(
   return [
     spend.plutus({
       utxo: p.channelUtxo,
-      script: s.channel,
+      script: scriptSource(s, "channel"),
       redeemer: { data: closeRedeemer() },
     }),
     validity({ from: p.validFrom }),

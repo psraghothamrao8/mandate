@@ -62,6 +62,11 @@ close: _install
 attacks: _install
     npx tsx src/cli.ts attacks
 
+# Owner: publish the wallet, guard, fee cap, asset guard and channel scripts as
+# reference scripts, so spends stop carrying them inline.
+publish-refs: _install
+    npx tsx src/cli.ts publish-refs
+
 # --- Agents ---
 
 # The demo paid API (payee side): 0.5 ADA per call, paid by voucher.

@@ -21,7 +21,9 @@ import {
   settingsScript,
   settingsScriptAddress,
 } from "@contracts-library/meshjs";
-import { output, type PartEntry, resolveScriptHash } from "@meshsdk/core";
+import { output, type PartEntry, resolveScriptHash, serializeNativeScript } from "@meshsdk/core";
+import { blake2b } from "@noble/hashes/blake2b";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 
 import { channelDatumToData } from "./datum.js";
 import { type Deployment, publicScripts, readLive, scriptsOf } from "./deployment.js";
@@ -39,7 +41,7 @@ import {
   submit,
   writeJson,
 } from "./node.js";
-import { mandateScripts } from "./scripts.js";
+import { mandateScripts, REF_KEYS } from "./scripts.js";
 import {
   addSpenderParts,
   budgetDatum,
@@ -333,6 +335,32 @@ async function addAssetGuard(provider: Provider): Promise<void> {
   console.log(`asset guard added to the wallet: ${hash}`);
 }
 
+/**
+ * Publish the scripts a wallet spend uses as reference scripts, each in its own
+ * output at an address no key can spend from (a native script requiring a
+ * signature by a key hash nobody holds), and record them in the deployment.
+ */
+async function publishRefs(provider: Provider): Promise<void> {
+  const d = deployment();
+  const s = scriptsOf(d);
+  const { owner } = await roles(provider);
+  const nobody = bytesToHex(blake2b(utf8ToBytes("mandate reference scripts: unspendable"), { dkLen: 28 }));
+  const lock = serializeNativeScript({ type: "sig", keyHash: nobody }, undefined, 0).address;
+  d.refs = d.refs ?? {};
+  for (const key of REF_KEYS) {
+    if (d.refs[key]) continue;
+    // Min ada for an output is about 4,310 lovelace per byte it takes up.
+    const bytes = BigInt(s[key].code.length / 2 + 300);
+    const hash = await submit(provider, owner, [output({ address: lock, value: lovelace(bytes * 4_310n + 1_000_000n), scriptRef: s[key] })]);
+    const outs = await provider.fetchUTxOs(hash);
+    const at = outs.find((u) => u.output.address === lock);
+    if (!at) throw new Error(`reference output for ${key} not found in ${hash}`);
+    d.refs[key] = `${hash}#${at.input.outputIndex}`;
+    writeJson(DEPLOYMENT, d);
+    console.log(`reference script ${key}: ${d.refs[key]}`);
+  }
+}
+
 // ---------------------------------------------------------------- attacks
 
 interface Evidence {
@@ -459,6 +487,7 @@ async function main(): Promise<void> {
     case "close": return closeExpired(provider);
     case "attacks": return attacks(provider);
     case "add-asset-guard": return addAssetGuard(provider);
+    case "publish-refs": return publishRefs(provider);
     default:
       console.log("usage: cli.ts deploy|status|refill|pay <ada>|channel <ada>|settle <ada>|close|attacks");
   }
