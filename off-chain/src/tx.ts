@@ -204,11 +204,23 @@ export interface SpendWindow {
   validUntil: number;
 }
 
-/** A validity window around `nowMs` that the guard accepts. */
-export function spendWindow(nowMs: number, s: MandateScripts): SpendWindow {
-  const validFrom = Math.floor(nowMs / 1000) * 1000 - 60_000;
-  const validUntil = validFrom + Math.min(s.guardParams.maxRangeMs, 600_000) - 1_000;
-  return { validFrom, validUntil };
+/**
+ * A validity window around `nowMs` that the guard accepts: from `backMs`
+ * before now to `aheadMs` after it, never wider than the guard's
+ * `max_range_ms`. Keep `aheadMs` inside the node's time horizon (36 h on
+ * public networks, much less on a local devnet).
+ */
+export function spendWindow(
+  nowMs: number,
+  s: MandateScripts,
+  opts: { backMs?: number; aheadMs?: number } = {},
+): SpendWindow {
+  const validFrom = Math.floor(nowMs / 1000) * 1000 - (opts.backMs ?? 60_000);
+  const width = Math.min(
+    s.guardParams.maxRangeMs - 1_000,
+    (opts.backMs ?? 60_000) + (opts.aheadMs ?? 480_000),
+  );
+  return { validFrom, validUntil: validFrom + width };
 }
 
 interface SpendCommon {
@@ -303,7 +315,9 @@ export function redeemVoucherParts(
   s: MandateScripts,
   p: { channelUtxo: UTxO; datum: ChannelDatum; voucher: Voucher; payeeAddress: string },
 ): PartEntry[] {
-  const delta = p.voucher.cumulative - p.datum.claimed;
+  // A voucher at or below `claimed` owes nothing: the builder still makes the
+  // transaction (so the validator can be shown refusing it), with no payout.
+  const delta = p.voucher.cumulative > p.datum.claimed ? p.voucher.cumulative - p.datum.claimed : 0n;
   const remaining = lovelaceIn(p.channelUtxo) - delta;
   return [
     spend.plutus({
@@ -312,7 +326,7 @@ export function redeemVoucherParts(
       redeemer: { data: redeemRedeemer(p.voucher.cumulative, p.voucher.signature) },
     }),
     guard.pubKey({ keyHash: p.datum.payee }),
-    output({ address: p.payeeAddress, value: lovelace(delta) }),
+    delta > 0n && output({ address: p.payeeAddress, value: lovelace(delta) }),
     remaining > 0n &&
       output({
         address: p.channelUtxo.output.address,
