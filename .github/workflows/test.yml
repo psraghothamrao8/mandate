@@ -26,11 +26,8 @@ jobs:
       - name: Install Yaci DevKit
         run: npm install -g @bloxbean/yaci-devkit@0.12.0
 
-      - name: Cache the devnet binaries
-        uses: actions/cache@v4
-        with:
-          path: ~/.yaci-cli
-          key: yaci-cli-0.12.0-${{ runner.os }}
+      # No cache for ~/.yaci-cli: it holds the devnet's PID file, and a
+      # restored one makes the launcher kill the fresh devnet on start.
 
       - name: Build
         run: just build
