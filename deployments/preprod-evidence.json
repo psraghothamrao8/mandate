@@ -1,0 +1,78 @@
+{
+  "network": "preprod",
+  "walletUtxo": "06116a21a4573af9d8e8daad8a913d28173b1d12c5ad84b80aacd9daeeb3debd#1",
+  "results": [
+    {
+      "attack": "prompt injection: pay an address that is not on the allow-list",
+      "expected": "mandate_guard",
+      "outcome": "rejected",
+      "rejectedBy": "mandate_guard",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:15.622Z"
+    },
+    {
+      "attack": "smurfing: one ADA past the rolling 24 h cap, agent alone",
+      "expected": "mandate_guard",
+      "outcome": "rejected",
+      "rejectedBy": "mandate_guard",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:15.847Z"
+    },
+    {
+      "attack": "clock jump: a 12-hour validity range to skip the window",
+      "expected": "mandate_guard",
+      "outcome": "rejected",
+      "rejectedBy": "mandate_guard",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:15.970Z"
+    },
+    {
+      "attack": "shadow channel: a second channel to an attacker in the same spend",
+      "expected": "mandate_guard",
+      "outcome": "rejected",
+      "rejectedBy": "mandate_guard",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.093Z"
+    },
+    {
+      "attack": "timeout griefing: a channel that locks funds for 60 days",
+      "expected": "mandate_guard",
+      "outcome": "rejected",
+      "rejectedBy": "mandate_guard",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.194Z"
+    },
+    {
+      "attack": "voucher replay: settle the already-settled voucher again",
+      "expected": "voucher_channel",
+      "outcome": "rejected",
+      "rejectedBy": "voucher_channel",
+      "detail": "spend: script evaluation failed: Spend[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.582Z"
+    },
+    {
+      "attack": "forged voucher: signed by a key that is not the agent's",
+      "expected": "voucher_channel",
+      "outcome": "rejected",
+      "rejectedBy": "voucher_channel",
+      "detail": "spend: script evaluation failed: Spend[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.705Z"
+    },
+    {
+      "attack": "early close: pull a live channel back before its timeout",
+      "expected": "voucher_channel",
+      "outcome": "rejected",
+      "rejectedBy": "voucher_channel",
+      "detail": "spend: script evaluation failed: Spend[2] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.794Z"
+    },
+    {
+      "attack": "refill spoof: claim the budget stream to the agent instead of the wallet",
+      "expected": "refill_router",
+      "outcome": "rejected",
+      "rejectedBy": "refill_router",
+      "detail": "withdrawal: script evaluation failed: Reward[0] failed: Error evaluated",
+      "evaluatedAt": "2026-12-10T13:41:16.860Z"
+    }
+  ]
+}

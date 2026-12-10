@@ -4,6 +4,7 @@
  */
 export * from "./blueprint.js";
 export * from "./datum.js";
+export * from "./deployment.js";
 export * from "./scripts.js";
 export * from "./tx.js";
 export * from "./velocity.js";

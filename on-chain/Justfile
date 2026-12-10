@@ -1,12 +1,9 @@
 # On-chain component (Aiken + contracts-library, beta)
 # Part of mandate
 #
-# The Settings validator the gift card reads is not built here: it ships
-# precompiled in @contracts-library/meshjs. Deploy and update it from the
-# off-chain component (from the project root):
-#   just -f off-chain/Justfile settings-init
-#   just -f off-chain/Justfile pause
-#   just -f off-chain/Justfile unpause
+# The library validators MANDATE composes (smart wallet, Settings, fee_cap,
+# linear vesting) ship precompiled in @contracts-library/meshjs; this
+# component builds the three MANDATE validators into ../blueprint/plutus.json.
 
 build:
     @aiken build
