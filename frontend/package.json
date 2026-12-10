@@ -1,0 +1,31 @@
+{
+  "name": "mandate-console",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MANDATE console: live preprod view of an AI agent's ledger-enforced treasury, with an attack lab that runs the real validators",
+  "type": "module",
+  "scripts": {
+    "predev": "npm --prefix ../off-chain run --silent bundle-blueprint",
+    "dev": "vite",
+    "prebuild": "npm --prefix ../off-chain run --silent bundle-blueprint",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@contracts-library/meshjs": "0.2.0",
+    "@meshsdk/core": "2.0.1",
+    "@meshsdk/core-cst": "2.0.1",
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.11",
+    "vite-plugin-node-polyfills": "^0.22.0"
+  }
+}

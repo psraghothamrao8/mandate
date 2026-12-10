@@ -33,6 +33,14 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Frontend (the MANDATE console, against preprod) ---
+# Installs on first run, then serves http://localhost:5173. Chain access:
+# frontend/.env.local (see frontend/.env.example) or the key field in the
+# console; with neither, the public Koios tier.
+frontend:
+    @cd frontend && if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @cd frontend && npm run dev
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
