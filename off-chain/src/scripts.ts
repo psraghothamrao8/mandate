@@ -9,6 +9,7 @@
  */
 
 import {
+  assetAllowListScript,
   credentialToData,
   feeCapScript,
   SETTINGS_TOKEN_NAME,
@@ -71,6 +72,9 @@ export interface MandateScripts {
   guardParams: GuardParams;
   feeCap: PlutusScript;
   feeCapHash: string;
+  /** Library `asset_allow_list` with an empty list: no native asset may leave. */
+  assetGuard: PlutusScript;
+  assetGuardHash: string;
   refill: PlutusScript;
   refillHash: string;
   vesting: PlutusScript;
@@ -128,6 +132,14 @@ export function mandateScripts(cfg: MandateConfig): MandateScripts {
     maxFee: cfg.maxFee,
   });
 
+  // ContractsLibrary's asset allow-list with nothing allowed: the guard caps
+  // lovelace, this keeps every native asset in the wallet on a Spend.
+  const assetGuard = assetAllowListScript({
+    wallet: { kind: "script", hash: walletHash },
+    walletTokenName: cfg.walletTokenName,
+    allowed: [],
+  });
+
   const vesting = vestingScript();
   const vestingHash = hash(vesting);
   const refill: PlutusScript = {
@@ -152,21 +164,24 @@ export function mandateScripts(cfg: MandateConfig): MandateScripts {
     guardParams,
     feeCap,
     feeCapHash: hash(feeCap),
+    assetGuard,
+    assetGuardHash: hash(assetGuard),
     refill,
     refillHash: hash(refill),
     vesting,
     vestingHash,
     vestingAddress: vestingScriptAddress(cfg.networkId),
-    spenders: [guard, feeCap],
+    spenders: [guard, feeCap, assetGuard],
   };
 }
 
-/** The wallet datum with the guard in a given state (fee cap is stateless). */
+/** The wallet datum with the guard in a given state (the library spenders are stateless). */
 export function walletDatum(s: MandateScripts, guardState = initialState(s.guardParams.buckets)): WalletDatum {
   return {
     spenders: [
       { scriptHash: s.guardHash, data: guardStateToData(guardState) },
       { scriptHash: s.feeCapHash, data: 0 },
+      { scriptHash: s.assetGuardHash, data: 0 },
     ],
     depositors: [],
   };

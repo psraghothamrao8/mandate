@@ -53,6 +53,7 @@ export function publicScripts(s: MandateScripts): Record<string, string> {
     walletUnit: s.walletUnit,
     guardHash: s.guardHash,
     feeCapHash: s.feeCapHash,
+    assetGuardHash: s.assetGuardHash,
     channelAddress: s.channelAddress,
     channelHash: s.channelHash,
     refillRouterHash: s.refillHash,

@@ -52,13 +52,15 @@
     "vestingAddress": "addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq",
     "vestingHash": "22de5b9b3db7c2e9f7cef943d5c8a6e667193114328c9676276a8bb1",
     "settingsPolicyId": "a6b5230cb52ce26c8d9c5d63dffb9b02d4c33d68a7e2db46a327476c",
-    "settingsAddress": "addr_test1wznt2gcvk5kwymydn3wk8hlmnvpdfseadzn79k6x5vn5wmq7w96cz"
+    "settingsAddress": "addr_test1wznt2gcvk5kwymydn3wk8hlmnvpdfseadzn79k6x5vn5wmq7w96cz",
+    "assetGuardHash": "8662c87e373866195d5b88d55adb9ea88aabb10a05a1b6898b5002e6"
   },
   "txs": {
     "fees": "8417e14b6e79bf04ff671f5d3889c9163ff45c1706792957091d4cd2253fdf6a",
     "settings": "764fbfece60809640b4ae2ced4ff643d2d635acb0f2e3b035c84e515c7e44cb8",
     "mandate": "e6f228aba45ff6bc9c9d275e786ab3955ec97010efa7420b386adf14ebfbf89f",
     "fund": "8494f36f4c9bb00544b7a5e741f20eb0d58b271df2659a6340ee63b1352cf236",
-    "budget": "283c6f94bf8f26b3c252fe7bf2a7697f9336ea22ece87b4df7d62d912803e163"
+    "budget": "283c6f94bf8f26b3c252fe7bf2a7697f9336ea22ece87b4df7d62d912803e163",
+    "assetGuard": "9e07197957414bb9a36e1eee92d453f9b137f25c935e0b3a1390fa64e0649184"
   }
 }

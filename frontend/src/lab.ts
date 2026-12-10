@@ -50,6 +50,17 @@ function common(live: LiveState) {
 
 const win = () => spendWindow(Date.now(), scripts);
 
+/**
+ * The voucher a replay attack presents. The settled voucher's signature sits in
+ * the redeemer of the settling transaction; replaying it at `claimed` is
+ * refused for the amount alone (cumulative must exceed claimed), so the
+ * signature bytes do not change the verdict. A placeholder signature keeps
+ * the console free of any agent key.
+ */
+function signVoucherFor(channelId: string, cumulative: bigint) {
+  return { channelId, cumulative, signature: "00".repeat(64) };
+}
+
 export const attacks: Attack[] = [
   {
     id: "control",
@@ -143,6 +154,21 @@ export const attacks: Attack[] = [
     },
   },
   {
+    id: "replay",
+    name: "voucher replay",
+    story: "a voucher for no more than was already settled",
+    stoppedBy: "voucher_channel",
+    build: (live) => {
+      const c = live.channels.find((x) => x.datum.claimed > 0n);
+      if (!c) return null;
+      const voucher = signVoucherFor(c.datum.channelId, c.datum.claimed);
+      return {
+        payer: "payee",
+        parts: redeemVoucherParts(scripts, { channelUtxo: c.utxo, datum: c.datum, voucher, payeeAddress: deployment.roles.payee }),
+      };
+    },
+  },
+  {
     id: "forged",
     name: "forged voucher",
     story: "the payee presents a voucher the agent never signed",
@@ -199,12 +225,15 @@ const SCRIPT_NAMES: Record<string, string> = {
   [scripts.channelHash]: "voucher_channel",
   [scripts.refillHash]: "refill_router",
   [scripts.feeCapHash]: "fee_cap",
+  [scripts.assetGuardHash]: "asset_allow_list",
 };
 
 export interface Verdict {
   outcome: "stopped" | "passed" | "unavailable" | "error";
   by?: string;
   detail: string;
+  /** The evaluator's own report: failing redeemer, script hash, budget spent. */
+  trace?: string;
   ms: number;
 }
 
@@ -226,6 +255,12 @@ export async function evaluate(provider: Provider, live: LiveState, attack: Atta
     const text = String((err as Error)?.message ?? err);
     const hash = Object.keys(SCRIPT_NAMES).find((h) => text.includes(h));
     if (!hash) return { outcome: "error", detail: text.split("\n")[0].slice(0, 200), ms: performance.now() - started };
-    return { outcome: "stopped", by: SCRIPT_NAMES[hash], detail: text.split("\n")[0].slice(0, 200), ms: performance.now() - started };
+    return {
+      outcome: "stopped",
+      by: SCRIPT_NAMES[hash],
+      detail: text.split("\n")[0].slice(0, 200),
+      trace: text.slice(0, 1200),
+      ms: performance.now() - started,
+    };
   }
 }

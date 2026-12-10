@@ -17,6 +17,7 @@ import {
   walletDatumToData,
   walletDepositParts,
   walletMintParts,
+  walletUpdatePermissionsParts,
   walletSpendRedeemer,
   type VestingDatum,
 } from "@contracts-library/meshjs";
@@ -97,6 +98,25 @@ export function createMandateParts(s: MandateScripts, p: {
     admin: { kind: "key", hash: p.owner },
     registerScripts: s.spenders,
     networkId: p.networkId,
+  });
+}
+
+/**
+ * The owner adds a spender to a live wallet with the library's
+ * UpdatePermissions (used to add the asset guard to the preprod wallet).
+ */
+export function addSpenderParts(s: MandateScripts, p: {
+  walletUtxo: UTxO;
+  guardState: GuardState;
+  owner: string;
+  script: PlutusScript;
+}): PartEntry[] {
+  return walletUpdatePermissionsParts({
+    script: s.wallet,
+    walletUtxo: p.walletUtxo,
+    newDatum: walletDatum(s, p.guardState),
+    admin: { kind: "key", hash: p.owner },
+    registerScripts: [p.script],
   });
 }
 

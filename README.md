@@ -1,5 +1,7 @@
 # MANDATE
 
+[![test](https://github.com/psraghothamrao8/mandate/actions/workflows/test.yml/badge.svg)](https://github.com/psraghothamrao8/mandate/actions/workflows/test.yml)
+
 **Spending mandates for AI agents, enforced by the Cardano ledger.**
 
 An AI agent that can pay for things is useful. An AI agent that can be talked

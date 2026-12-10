@@ -41,6 +41,7 @@ import {
 } from "./node.js";
 import { mandateScripts } from "./scripts.js";
 import {
+  addSpenderParts,
   budgetDatum,
   closeChannelParts,
   createMandateParts,
@@ -254,7 +255,7 @@ async function pay(provider: Provider, amountAda: number): Promise<string> {
   return hash;
 }
 
-async function channel(provider: Provider, amountAda: number): Promise<string> {
+async function channel(provider: Provider, amountAda: number, hours = 2): Promise<string> {
   const d = deployment();
   const s = scriptsOf(d);
   const { agent, payee } = await roles(provider);
@@ -270,7 +271,7 @@ async function channel(provider: Provider, amountAda: number): Promise<string> {
     agentVk: d.config.agentVk,
     walletTokenName: d.config.walletTokenName,
     amount: BigInt(Math.round(amountAda * 1e6)),
-    timeout: w.validUntil + 2 * HOUR,
+    timeout: w.validUntil + hours * HOUR,
   });
   const hash = await submit(provider, agent, open.parts);
   console.log(`channel of ${amountAda} ADA opened to the payee (id ${open.datum.channelId}): ${hash}`);
@@ -316,6 +317,22 @@ async function closeExpired(provider: Provider): Promise<void> {
   }
 }
 
+/** Owner: add the library asset guard to a wallet minted before it existed. */
+async function addAssetGuard(provider: Provider): Promise<void> {
+  const d = deployment();
+  const s = scriptsOf(d);
+  const { owner } = await roles(provider);
+  const walletUtxos = await provider.fetchAddressUTxOs(s.walletAddress, s.walletUnit);
+  const wallet = walletUtxos[0];
+  const { guardStateInWallet } = await import("./datum.js");
+  const guardState = guardStateInWallet(wallet.output.plutusData ?? "", s.guardHash);
+  const hash = await submit(provider, owner, addSpenderParts(s, { walletUtxo: wallet, guardState, owner: owner.keyHash, script: s.assetGuard }));
+  d.txs.assetGuard = hash;
+  d.scripts = { ...d.scripts, ...publicScripts(s) };
+  writeJson(DEPLOYMENT, d);
+  console.log(`asset guard added to the wallet: ${hash}`);
+}
+
 // ---------------------------------------------------------------- attacks
 
 interface Evidence {
@@ -342,6 +359,7 @@ async function attacks(provider: Provider): Promise<void> {
     [s.channelHash]: "voucher_channel",
     [s.refillHash]: "refill_router",
     [s.feeCapHash]: "fee_cap (library)",
+    [s.assetGuardHash]: "asset_allow_list (library)",
   };
   const results: Evidence[] = [];
   const common = {
@@ -436,10 +454,11 @@ async function main(): Promise<void> {
     case "status": return status(provider);
     case "refill": await refill(provider); return;
     case "pay": await pay(provider, Number(arg ?? 10)); return;
-    case "channel": await channel(provider, Number(arg ?? 25)); return;
+    case "channel": await channel(provider, Number(arg ?? 25), Number(process.argv[4] ?? 2)); return;
     case "settle": await settle(provider, Number(arg ?? 3)); return;
     case "close": return closeExpired(provider);
     case "attacks": return attacks(provider);
+    case "add-asset-guard": return addAssetGuard(provider);
     default:
       console.log("usage: cli.ts deploy|status|refill|pay <ada>|channel <ada>|settle <ada>|close|attacks");
   }

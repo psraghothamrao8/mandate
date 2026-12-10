@@ -411,9 +411,15 @@ function VerdictCell({ v, expectPass }: { v: Verdict | "running" | undefined; ex
   if (v === "running") return <span className="muted">evaluating</span>;
   if (v.outcome === "stopped") {
     return (
-      <span className={expectPass ? "verdict verdict--passed" : "verdict verdict--stopped"} title={v.detail}>
+      <span className={expectPass ? "verdict verdict--passed" : "verdict verdict--stopped"}>
         stopped by <span className="readout">{v.by}</span>
         <span className="muted verdict__ms"> in {Math.round(v.ms)} ms</span>
+        {v.trace && (
+          <details className="trace">
+            <summary>evaluator trace</summary>
+            <pre className="readout">{v.trace}</pre>
+          </details>
+        )}
       </span>
     );
   }
