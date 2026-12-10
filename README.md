@@ -83,6 +83,45 @@ Off-chain (TypeScript, `off-chain/`): an SDK of composable Mesh 2 parts on top
 of `@contracts-library/meshjs`, a voucher signer, an exact mirror of the
 on-chain velocity accounting, and a preprod CLI.
 
+## Why the ledger, and why Cardano
+
+An agent's guardrails are usually code in the agent's own process: the same
+process a prompt injection talks to. MANDATE puts them in validators, which the
+agent can only satisfy, never argue with.
+
+Cardano's extended UTxO model fits this well:
+
+- **The whole transaction is checked at once.** The guard sees every input and
+  output, so "wallet money only reaches allow-listed payees" is a value
+  conservation rule over the transaction, not a hook on one call. There is no
+  re-entrancy and no state another contract can change mid-flight.
+- **Outcomes are known before submission.** A transaction either validates or
+  is rejected for free: the attack lab and the CLI evaluate every attack
+  against the live preprod UTxOs without spending a lovelace.
+- **State lives where the money is.** The rolling window is part of the wallet
+  UTxO's own datum, carried by the library smart wallet's spender map, so the
+  limit and the funds can never drift apart.
+- **Time is a validity interval.** The guard bounds it, so an agent cannot pick
+  a clock that empties the window.
+
+## How it uses cardano-init and ContractsLibrary
+
+| Piece | Where it comes from | How MANDATE uses it |
+|---|---|---|
+| Project layout, `just build`, `just test`, devnet lifecycle, CI command | `cardano-init --contracts-library --devnet yaci` (the [first commit](https://github.com/psraghothamrao8/mandate/commit/5bc71dc96778bb1fe66acfecfb9ce1dc2f7e1130), unmodified) | Kept as generated; MANDATE's validators, SDK and e2e suite plug into its components, and CI runs its `just test` with the devnet required |
+| Smart wallet (mint, deposit, spend, UpdatePermissions, close) | ContractsLibrary, unmodified, precompiled in `@contracts-library/meshjs` | The vault. Deposits, refills and channel closes use its `Deposit`; agent spends use its `Spend`; the owner added a spender to the live wallet with `UpdatePermissions` ([tx](https://preprod.cardanoscan.io/transaction/9e07197957414bb9a36e1eee92d453f9b137f25c935e0b3a1390fa64e0649184)) |
+| Withdraw-0 spender framework | ContractsLibrary Aiken `smart_wallet/withdrawal` | `mandate_guard` is a spender built on it: `reference_publish` for registration, `own_withdrawal_data_in` / `own_withdrawal_data` for its state |
+| Settings | ContractsLibrary, unmodified | Holds the wallet's signer set `{agent, approver}`, 1 of 2, read by the wallet as a reference input |
+| `fee_cap` spender | ContractsLibrary, unmodified | Caps the fee of every wallet spend at 5 ADA |
+| `asset_allow_list` spender | ContractsLibrary, unmodified, with an empty list | No native asset can leave the wallet on a spend; the guard handles lovelace |
+| `no_hidden_outflows` | ContractsLibrary Aiken `hidden_outflow_logic` | Called by `mandate_guard`: no deposits, proposals or donations in a wallet spend |
+| Linear vesting (lock, claim with a script beneficiary) | ContractsLibrary, unmodified | The working-capital stream; `refill_router` is its beneficiary |
+| e2e devnet harness | ContractsLibrary `offchain/meshjs/e2e/src/devnet.ts` (Apache-2.0) | Adapted as `off-chain/src/devnet.ts`, credited in its header |
+
+New code is the three validators in `on-chain/validators/`, their library in
+`on-chain/lib/mandate/`, the SDK in `off-chain/src/`, the agent tools in
+`off-chain/src/agent/` and the console in `frontend/`.
+
 ## Deployed on preprod
 
 Deployed 10 December 2026; the full record is
@@ -94,6 +133,7 @@ Deployed 10 December 2026; the full record is
 | Wallet NFT (unit) | `c4c8fd177acc7f56aa37fcb944b3bd8fc5ff2f94d5d56cdc41f221774d414e44415445` | |
 | Settings (library), settings NFT policy | `a6b5230cb52ce26c8d9c5d63dffb9b02d4c33d68a7e2db46a327476c` | `addr_test1wznt2gcvk5kwymydn3wk8hlmnvpdfseadzn79k6x5vn5wmq7w96cz` |
 | `mandate_guard` (withdraw-0) | `4bd14d95218c4c2a9b5c5abb98f59546d1ce913fdb6ce3ca9fae14f5` | stake credential |
+| `asset_allow_list` (library, withdraw-0, empty list) | `8662c87e373866195d5b88d55adb9ea88aabb10a05a1b6898b5002e6` | stake credential |
 | `fee_cap` (library, withdraw-0) | `b14cc2aa8aa32bea279ee0f95b9469bbfcc71aa90c5b441955da376b` | stake credential |
 | `voucher_channel` | `763fafb3b24b89ce296f6ce73351d0d53c5a42efd65f3f3fe777b89e` | `addr_test1wpmrltankf9cnn3fdakwwv636r2nckjzalt970eluamm38s6s3t8z` |
 | `refill_router` (withdraw-0) | `b44ef5b2794f53359ebb89158e3a245298361f44f681192af77e336a` | stake credential |
@@ -108,14 +148,37 @@ Real preprod transactions (open them on
 
 | Step | Transaction |
 |---|---|
-| Signer set launched | `764fbfece60809640b4ae2ced4ff643d2d635acb0f2e3b035c84e515c7e44cb8` |
-| Mandate wallet minted (guard and fee cap registered) | `e6f228aba45ff6bc9c9d275e786ab3955ec97010efa7420b386adf14ebfbf89f` |
-| Wallet funded | `8494f36f4c9bb00544b7a5e741f20eb0d58b271df2659a6340ee63b1352cf236` |
-| Budget stream locked, router registered | `283c6f94bf8f26b3c252fe7bf2a7697f9336ea22ece87b4df7d62d912803e163` |
-| Refill from the stream into the wallet | `82fc61a77ccd4ed0e44e269ffdb8286bcb2e015d846a7e97834731882974fc91` |
-| Agent pays the payee 20 ADA | `cf712b63f4bbcb290514baf22f15f8a3ad3f3488f4371f025d9d4719a34e2855` |
-| Agent opens a 30 ADA voucher channel | `06116a21a4573af9d8e8daad8a913d28173b1d12c5ad84b80aacd9daeeb3debd` |
-| Payee settles a 4 ADA voucher | `a14ea02cfa0e7ec6df3fad5f375bcfa72cef90984c60ba5c7bf405afe310c976` |
+| Signer set launched | [`764fbfece6080964…`](https://preprod.cardanoscan.io/transaction/764fbfece60809640b4ae2ced4ff643d2d635acb0f2e3b035c84e515c7e44cb8) |
+| Mandate wallet minted (guard and fee cap registered) | [`e6f228aba45ff6bc…`](https://preprod.cardanoscan.io/transaction/e6f228aba45ff6bc9c9d275e786ab3955ec97010efa7420b386adf14ebfbf89f) |
+| Wallet funded | [`8494f36f4c9bb005…`](https://preprod.cardanoscan.io/transaction/8494f36f4c9bb00544b7a5e741f20eb0d58b271df2659a6340ee63b1352cf236) |
+| Budget stream locked, router registered | [`283c6f94bf8f26b3…`](https://preprod.cardanoscan.io/transaction/283c6f94bf8f26b3c252fe7bf2a7697f9336ea22ece87b4df7d62d912803e163) |
+| Refill from the stream into the wallet | [`82fc61a77ccd4ed0…`](https://preprod.cardanoscan.io/transaction/82fc61a77ccd4ed0e44e269ffdb8286bcb2e015d846a7e97834731882974fc91) |
+| Agent pays the payee 20 ADA | [`cf712b63f4bbcb29…`](https://preprod.cardanoscan.io/transaction/cf712b63f4bbcb290514baf22f15f8a3ad3f3488f4371f025d9d4719a34e2855) |
+| Agent opens a 30 ADA voucher channel | [`06116a21a4573af9…`](https://preprod.cardanoscan.io/transaction/06116a21a4573af9d8e8daad8a913d28173b1d12c5ad84b80aacd9daeeb3debd) |
+| Payee settles a 4 ADA voucher | [`a14ea02cfa0e7ec6…`](https://preprod.cardanoscan.io/transaction/a14ea02cfa0e7ec6df3fad5f375bcfa72cef90984c60ba5c7bf405afe310c976) |
+| Owner adds the library asset guard (UpdatePermissions) | [`9e07197957414bb9…`](https://preprod.cardanoscan.io/transaction/9e07197957414bb9a36e1eee92d453f9b137f25c935e0b3a1390fa64e0649184) |
+| Anyone closes an expired channel, 24.5 ADA back in the wallet | [`62eb826c9f0ff508…`](https://preprod.cardanoscan.io/transaction/62eb826c9f0ff50875f876ca3998597e13060058f5ca1345b98550c3b0e4c381) |
+| Agent opens a 72-hour channel | [`c380768b26b48710…`](https://preprod.cardanoscan.io/transaction/c380768b26b48710a4211e543e5ab5b04694e10df2d3502f839b177e6fc27770) |
+| Payee settles a 2 ADA voucher | [`9682b3ac11e1845a…`](https://preprod.cardanoscan.io/transaction/9682b3ac11e1845a954d547a27d20ad5209369c33b1e04aa71608c7d3809ff45) |
+| Paid API settles the agent demo's vouchers | [`944eaf132c18791f…`](https://preprod.cardanoscan.io/transaction/944eaf132c18791f9883540f31808c42e77bdeadf36bb6b2391be50e4d311fd8) |
+
+What it costs, measured on preprod (Koios `tx_info`, each script's redeemer
+budget as the ledger recorded it):
+
+| Transaction | Fee | Size | Scripts run: memory / CPU steps |
+|---|---|---|---|
+| [Pay 20 ADA (guard + fee cap)](https://preprod.cardanoscan.io/transaction/cf712b63f4bbcb290514baf22f15f8a3ad3f3488f4371f025d9d4719a34e2855) | 0.853 ADA | 13,000 B | smart_wallet (library) 506,419 / 163,263,826; mandate_guard 846,529 / 284,593,356; fee_cap (library) 179,641 / 60,570,957 |
+| [Pay 3 ADA (guard + fee cap + asset guard)](https://preprod.cardanoscan.io/transaction/709a6f36dc8d1af36a41fbf666e7af77302493b5d251b21bbade0fffb2dd7fac) | 1.007 ADA | 15,681 B | smart_wallet (library) 597,627 / 193,451,990; mandate_guard 828,977 / 281,069,164; asset_allow_list (library) 366,576 / 120,507,526; fee_cap (library) 187,625 / 62,990,629 |
+| [Open a channel (30 ADA)](https://preprod.cardanoscan.io/transaction/c380768b26b48710a4211e543e5ab5b04694e10df2d3502f839b177e6fc27770) | 1.023 ADA | 15,786 B | smart_wallet (library) 597,627 / 193,451,990; mandate_guard 951,140 / 333,432,410; asset_allow_list (library) 366,576 / 120,507,526; fee_cap (library) 187,625 / 62,990,629 |
+| [Settle a voucher](https://preprod.cardanoscan.io/transaction/9682b3ac11e1845a954d547a27d20ad5209369c33b1e04aa71608c7d3809ff45) | 0.288 ADA | 2,474 B | voucher_channel 227,812 / 142,856,156 |
+| [Close an expired channel](https://preprod.cardanoscan.io/transaction/62eb826c9f0ff50875f876ca3998597e13060058f5ca1345b98550c3b0e4c381) | 0.586 ADA | 8,362 B | smart_wallet (library) 541,442 / 175,904,836; voucher_channel 224,113 / 82,904,530 |
+| [Refill from the stream](https://preprod.cardanoscan.io/transaction/82fc61a77ccd4ed0e44e269ffdb8286bcb2e015d846a7e97834731882974fc91) | 0.644 ADA | 9,427 B | linear vesting (library) 193,496 / 79,763,644; smart_wallet (library) 466,352 / 159,598,030; refill_router 217,832 / 78,242,113 |
+| [Add the asset guard (UpdatePermissions)](https://preprod.cardanoscan.io/transaction/9e07197957414bb9a36e1eee92d453f9b137f25c935e0b3a1390fa64e0649184) | 0.617 ADA | 9,292 B | smart_wallet (library) 542,442 / 183,275,587; asset_allow_list (library) 105,838 / 33,522,871 |
+
+The heaviest spend (a channel open, four scripts) uses about 15% of the
+per-transaction memory budget and 7% of its CPU budget.
+Size is the tighter limit today, because every script travels inline in the
+witness set; moving them to reference scripts is the next step.
 
 And the attacks, evaluated by the real validators against the live preprod
 UTxOs (`just -f off-chain/Justfile attacks`, results in

@@ -29,6 +29,9 @@ From **contracts-library** (used as designed, unmodified):
   `{agent, approver}`, threshold 1. Changes go through propose, then apply
   after a delay, authorised by the owner.
 - **`fee_cap`** spender: bounds the fee of every wallet spend.
+- **`asset_allow_list`** spender with an empty list: no native asset may leave
+  the wallet. Added to the live preprod wallet by the owner with the library's
+  `UpdatePermissions`; new wallets get it at mint.
 - **Linear vesting**: the working-capital stream, beneficiary
   `refill_router`, locker the owner.
 - `hidden_outflow_logic.no_hidden_outflows` (Aiken library), reused by the guard.
@@ -150,6 +153,32 @@ beneficiary runs as a withdraw-0; this script decides where the money goes.
 | Close diversion or fee burn | `voucher_channel` Close | `close_diverting_remainder_rejected`, `close_burning_remainder_as_fee_rejected`, e2e |
 | Refill spoof: stream claimed elsewhere | `refill_router` | `claim_routed_to_agent_rejected`, `claim_partly_skimmed_rejected`, e2e |
 | Excessive fee drain | library `fee_cap` | (library) |
+| Native tokens carried out of the wallet | library `asset_allow_list`, empty list | (library) |
+
+## eUTxO-specific checks
+
+- **Double satisfaction.** `voucher_channel` requires exactly one input at its
+  own script in the transaction (`two_channels_in_one_tx_rejected`), so one
+  payout output can never satisfy two channels. `refill_router` sums every
+  input and output at the vesting script and at the wallet, so several claims
+  in one transaction must all land in the wallet together. The wallet is
+  identified by its unique NFT, so there is only ever one wallet UTxO.
+- **Native assets.** The guard measures lovelace; the library
+  `asset_allow_list` spender (empty list) rejects any change in a native asset
+  class across the wallet's inputs and outputs. A channel output must hold ada
+  only (guard rule 7).
+- **Fees.** The fee is paid by the transaction's sponsor, bounded by the
+  library `fee_cap`; a channel close must return the whole remainder to the
+  wallet with the fee paid from elsewhere (`close_burning_remainder_as_fee_rejected`).
+- **Channel funds count.** Opening a channel moves lovelace out of the wallet,
+  so it is charged to the rolling window like any payment.
+- **Voucher binding.** The signed message is
+  `"MANDATE_V1" || channel script hash || channel_id || cumulative`: the domain
+  tag rules out other signature uses, the script hash ties it to this
+  deployment (it depends on the wallet's one-shot seed), and `channel_id`
+  (derived from the spent wallet input) to one channel.
+- **Time.** Both validity bounds must be finite and at most `max_range_ms`
+  apart; an unbounded or wide range fails before any accounting.
 
 ## Invariants
 
@@ -163,8 +192,9 @@ beneficiary runs as a withdraw-0; this script decides where the money goes.
 
 ## Known limits
 
-- The guard caps lovelace. The wallet is meant to hold ada; any other asset
-  sent to it can only leave with the owner's `Close`.
+- The guard caps lovelace, and the library asset allow-list keeps native
+  assets in place: a token sent to the wallet can only leave with the owner's
+  `Close`.
 - One channel per opening spend and per redeem or close transaction, by design.
 - The approver's key is trusted: an approver co-signature lifts the cap.
 - The owner key is the root of trust (library `admin`): keep it cold.
