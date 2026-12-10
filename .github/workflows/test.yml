@@ -1,0 +1,57 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: just build and just test (devnet end to end)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: extractions/setup-just@v2
+
+      - uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - name: Install Yaci DevKit
+        run: npm install -g @bloxbean/yaci-devkit@0.12.0
+
+      - name: Cache the devnet binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.yaci-cli
+          key: yaci-cli-0.12.0-${{ runner.os }}
+
+      - name: Build
+        run: just build
+
+      - name: Test, with the devnet required
+        env:
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: just test
+
+  frontend:
+    name: console builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm --prefix off-chain ci --no-fund --no-audit
+          npm --prefix frontend ci --no-fund --no-audit
+      - name: Build
+        run: npm --prefix frontend run build
