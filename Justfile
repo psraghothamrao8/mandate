@@ -41,6 +41,10 @@ frontend:
     @cd frontend && if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
     @cd frontend && npm run dev
 
+# --- Agent demo (preprod; wallets from off-chain/.env.local) ---
+agent-demo:
+    @just -f off-chain/Justfile agent-demo
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

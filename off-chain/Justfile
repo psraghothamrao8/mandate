@@ -62,5 +62,19 @@ close: _install
 attacks: _install
     npx tsx src/cli.ts attacks
 
+# --- Agents ---
+
+# The demo paid API (payee side): 0.5 ADA per call, paid by voucher.
+paid-api: _install
+    npx tsx src/agent/paidApi.ts
+
+# The MANDATE MCP server on stdio (mandate_status, pay, open_channel, paid_get).
+mcp: _install
+    npx tsx src/agent/mcpServer.ts
+
+# A naive agent buys research per call and is fed a phishing invoice.
+agent-demo: _install
+    npx tsx src/agent/demo.ts
+
 clean:
     @rm -rf node_modules dist

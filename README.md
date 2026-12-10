@@ -123,6 +123,25 @@ timeout griefing are rejected by `mandate_guard`; voucher replay, forged
 voucher and early close by `voucher_channel`; the refill spoof by
 `refill_router`.
 
+## For agents: MCP server and pay-per-call
+
+`off-chain/src/agent/` turns the mandate into something an agent actually uses:
+
+- **MCP server** (`just -f off-chain/Justfile mcp`): tools `mandate_status`,
+  `pay`, `open_channel` and `paid_get` for any MCP client. Add it to Claude Code
+  with `claude mcp add mandate -- npx tsx <repo>/off-chain/src/agent/mcpServer.ts`.
+  A refused transaction is an ordinary tool result that names the validator
+  that refused it.
+- **Paid API** (`just -f off-chain/Justfile paid-api`): a demo research API run
+  by the payee. Each call costs 0.5 ADA; without a voucher it answers HTTP 402
+  with the price. It checks each voucher against the channel datum on-chain and
+  settles the latest one when it likes.
+- **The naive agent** (`just agent-demo`): buys three briefs per call, then
+  reads a phishing "invoice" planted in one response and tries to pay it. On
+  preprod, 10 December: three vouchers accepted, the payment refused by
+  `mandate_guard`, and the API settling its vouchers on-chain in
+  `944eaf132c18791f9883540f31808c42e77bdeadf36bb6b2391be50e4d311fd8`.
+
 ## Run it
 
 Needs Linux or macOS (or WSL), [just](https://github.com/casey/just), Node 22+,
@@ -131,9 +150,16 @@ Needs Linux or macOS (or WSL), [just](https://github.com/casey/just), Node 22+,
 (`npm install -g @bloxbean/yaci-devkit`).
 
 ```bash
-just build    # validators, then the off-chain SDK
-just test     # Aiken tests, SDK unit tests, then a throwaway devnet and the e2e suite
+just build      # validators, then the off-chain SDK
+just test       # Aiken tests, SDK unit tests, then a throwaway devnet and the e2e suite
+just frontend   # the console on http://localhost:5173, reading preprod
 ```
+
+The console needs no wallet: it reads preprod through Koios (public tier, or a
+token) or Blockfrost (a preprod project id), set in `frontend/.env.local` (see
+[`frontend/.env.example`](frontend/.env.example)) or in the console itself. Its
+attack lab builds each attack against the live wallet and evaluates it with the
+deployed validators in the browser; nothing is signed or sent.
 
 `just test` runs 149 Aiken checks (unit, negative and property tests), the
 SDK's unit tests, and a Yaci devnet end-to-end suite that drives the whole
