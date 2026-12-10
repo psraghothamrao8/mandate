@@ -20,12 +20,12 @@
 
 use aiken/cbor
 use aiken/collection/list
-use aiken/crypto.{ScriptHash, blake2b_224, blake2b_256}
+use aiken/crypto.{ScriptHash, blake2b_256}
 use aiken/interval.{Finite}
 use cardano/address.{Address, Credential, Script, VerificationKey}
 use cardano/assets.{AssetName}
 use cardano/certificate.{Certificate}
-use cardano/transaction.{InlineDatum, Input, Output, Transaction}
+use cardano/transaction.{InlineDatum, Input, Output, OutputReference, Transaction}
 use contracts_library/smart_wallet/checks.{sum_at_credential}
 use contracts_library/smart_wallet/withdrawal
 use contracts_library/smart_wallet/withdrawal_scripts/hidden_outflow_logic.{
@@ -187,7 +187,7 @@ pub fn channel_opens_valid(
           p.payees,
           fn(a) { a.payment_credential == VerificationKey(d.payee) },
         ),
-        blake2b_224(d.agent_vk) == p.agent,
+        d.agent_vk == p.voucher_key,
         d.wallet_token == wallet_token_name,
         d.claimed == 0,
         d.channel_id == blake2b_256(cbor.serialise(wallet_input.output_reference)),
@@ -490,4 +490,19 @@ test channel_with_foreign_signing_key_rejected() fail {
       20 * ada,
     ),
   )
+}
+
+// The off-chain SDK derives channel ids the same way (off-chain/src/voucher.ts,
+// asserted against these values in off-chain/src/mandate.test.ts).
+test channel_id_encoding_matches_sdk_small_index() {
+  blake2b_256(cbor.serialise(ref(0))) == #"a2e5e227858e84f1a8f9b0c1246e6cbc9336d707d43ba43d0e1cb7c51c45f4c9"
+}
+
+test channel_id_encoding_matches_sdk_large_index() {
+  let r =
+    OutputReference {
+      transaction_id: #"abababababababababababababababababababababababababababababababab",
+      output_index: 30,
+    }
+  blake2b_256(cbor.serialise(r)) == #"74ed762688f4876ab5b7ced835204f401b7e43f383237795ba010f64879856a4"
 }

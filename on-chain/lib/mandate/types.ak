@@ -22,7 +22,7 @@ pub type GuardState {
 pub type ChannelDatum {
   /// Payment key hash of the provider the agent pays.
   payee: VerificationKeyHash,
-  /// The agent's ed25519 public key (32 bytes): it signs the vouchers.
+  /// The agent's ed25519 voucher key (32 bytes): it signs the vouchers.
   agent_vk: ByteArray,
   /// Asset name of the mandate wallet NFT the remainder returns to.
   wallet_token: AssetName,
@@ -49,8 +49,11 @@ pub const voucher_domain = "MANDATE_V1"
 /// Compile-time parameters of `mandate_guard` (besides the wallet credential
 /// and NFT name every library spender takes).
 pub type GuardParams {
-  /// Payment key hash of the AI agent's hot key.
+  /// Payment key hash of the AI agent's hot key (signs its transactions).
   agent: VerificationKeyHash,
+  /// The agent's ed25519 voucher key (32 bytes): every channel it opens must
+  /// name it, so only the agent can sign that channel's vouchers.
+  voucher_key: ByteArray,
   /// Payment key hash of the human approver who co-signs escalations.
   approver: VerificationKeyHash,
   /// Most lovelace the agent may move alone over any rolling window.

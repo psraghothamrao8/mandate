@@ -1,0 +1,342 @@
+/**
+ * MANDATE transactions, as composable Mesh 2 parts. Wallet lifecycle steps
+ * (mint, deposit, settings) use the contracts-library builders as they are;
+ * spends that open a channel need a datum on the payout, so they are built
+ * here from the same primitives the library uses.
+ */
+
+import {
+  claimParts,
+  invokeWithdrawalScript,
+  launchParts,
+  lockParts,
+  registerWithdrawalScript,
+  requiredRemainder,
+  type SettingsDatum,
+  walletConfigToData,
+  walletDatumToData,
+  walletDepositParts,
+  walletMintParts,
+  walletSpendRedeemer,
+  type VestingDatum,
+} from "@contracts-library/meshjs";
+import {
+  type Asset,
+  guard,
+  output,
+  type PartEntry,
+  type PlutusScript,
+  referenceInput,
+  spend,
+  type UTxO,
+  validity,
+} from "@meshsdk/core";
+
+import {
+  type ChannelDatum,
+  channelDatumToData,
+  closeRedeemer,
+  type GuardState,
+  redeemRedeemer,
+} from "./datum.js";
+import { type MandateScripts, walletDatum } from "./scripts.js";
+import { advance } from "./velocity.js";
+import { channelIdOf, type Voucher } from "./voucher.js";
+
+export const lovelace = (n: bigint): Asset[] => [
+  { unit: "lovelace", quantity: n.toString() },
+];
+
+export function lovelaceIn(utxo: UTxO): bigint {
+  return BigInt(utxo.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0");
+}
+
+function minusLovelace(amount: Asset[], n: bigint): Asset[] {
+  return amount.map((a) =>
+    a.unit === "lovelace"
+      ? { unit: "lovelace", quantity: (BigInt(a.quantity) - n).toString() }
+      : a,
+  );
+}
+
+// --------------------------------------------------------------- setup
+
+/** Launch the Settings instance holding the wallet's signer set. */
+export function launchSignerSetParts(p: {
+  settings: PlutusScript;
+  seedUtxo: UTxO;
+  owner: string;
+  members: string[];
+  threshold: number;
+}): PartEntry[] {
+  const datum: SettingsDatum = {
+    current: walletConfigToData({ members: p.members, threshold: p.threshold }),
+    next: null,
+    nextApply: null,
+  };
+  return launchParts({
+    script: p.settings,
+    seedUtxo: p.seedUtxo,
+    datum,
+    applyAuth: { kind: "key", hash: p.owner },
+  });
+}
+
+/** Mint the mandate wallet with the guard and fee cap registered as spenders. */
+export function createMandateParts(s: MandateScripts, p: {
+  seedUtxo: UTxO;
+  walletTokenName: string;
+  owner: string;
+  networkId: 0 | 1;
+}): PartEntry[] {
+  return walletMintParts({
+    script: s.wallet,
+    walletTokenName: p.walletTokenName,
+    seedUtxo: p.seedUtxo,
+    datum: walletDatum(s),
+    admin: { kind: "key", hash: p.owner },
+    registerScripts: s.spenders,
+    networkId: p.networkId,
+  });
+}
+
+/** Anyone may top the wallet up (it has no depositor scripts). */
+export function fundParts(s: MandateScripts, walletUtxo: UTxO, guardState: GuardState, amount: bigint): PartEntry[] {
+  return walletDepositParts({
+    script: s.wallet,
+    walletUtxo,
+    datum: walletDatum(s, guardState),
+    deposit: lovelace(amount),
+  });
+}
+
+/**
+ * Stream `total` lovelace to the wallet between `startTime` and `endTime`
+ * through the library's linear vesting contract, with `refill_router` as the
+ * beneficiary. The router's stake credential is registered here so it can
+ * authorize claims; `owner` can recover what is left after `recoveryTime`.
+ */
+export function streamBudgetParts(s: MandateScripts, p: {
+  owner: string;
+  total: bigint;
+  startTime: number;
+  endTime: number;
+  recoveryTime: number;
+  registerRouter: boolean;
+  networkId: 0 | 1;
+}): PartEntry[] {
+  return [
+    p.registerRouter && registerWithdrawalScript(s.refill),
+    lockParts({
+      datum: budgetDatum(s, p),
+      lockAssets: lovelace(p.total),
+      networkId: p.networkId,
+    }),
+  ];
+}
+
+export function budgetDatum(s: MandateScripts, p: {
+  owner: string;
+  total: bigint;
+  startTime: number;
+  endTime: number;
+  recoveryTime: number;
+}): VestingDatum {
+  return {
+    beneficiary: { kind: "script", hash: s.refillHash },
+    locker: { kind: "key", hash: p.owner },
+    vesting: [{ policyId: "", assetName: "", total: p.total }],
+    startTime: p.startTime,
+    endTime: p.endTime,
+    recoveryTime: p.recoveryTime,
+  };
+}
+
+/** Ada the vesting continuation keeps at least (the library floors to it). */
+export const VESTING_MIN_UTXO = 2_000_000n;
+
+/** How much a claim at `validFrom` releases from `vestingUtxo`. */
+export function claimable(vestingUtxo: UTxO, datum: VestingDatum, validFrom: number): bigint {
+  const remainder = requiredRemainder(datum, validFrom).find(
+    (a) => a.policyId === "" && a.assetName === "",
+  );
+  const kept =
+    remainder === undefined
+      ? 0n
+      : remainder.total < VESTING_MIN_UTXO
+        ? VESTING_MIN_UTXO
+        : remainder.total;
+  return lovelaceIn(vestingUtxo) - kept;
+}
+
+/**
+ * Claim the vested part of the budget straight into the wallet. Anyone may
+ * submit it: `refill_router` only lets the claim land in the wallet.
+ */
+export function refillParts(s: MandateScripts, p: {
+  vestingUtxo: UTxO;
+  datum: VestingDatum;
+  validFrom: number;
+  walletUtxo: UTxO;
+  guardState: GuardState;
+}): { parts: PartEntry[]; amount: bigint } {
+  const amount = claimable(p.vestingUtxo, p.datum, p.validFrom);
+  return {
+    amount,
+    parts: [
+      claimParts({
+        vestingUtxo: p.vestingUtxo,
+        datum: p.datum,
+        validFrom: p.validFrom,
+        authorizer: { scriptCbor: s.refill.code },
+        minUtxoLovelace: VESTING_MIN_UTXO,
+      }),
+      fundParts(s, p.walletUtxo, p.guardState, amount),
+    ],
+  };
+}
+
+// ------------------------------------------------------------ spending
+
+export interface SpendWindow {
+  /** POSIX ms, a whole second: the guard's bucket is `validFrom / bucketMs`. */
+  validFrom: number;
+  validUntil: number;
+}
+
+/** A validity window around `nowMs` that the guard accepts. */
+export function spendWindow(nowMs: number, s: MandateScripts): SpendWindow {
+  const validFrom = Math.floor(nowMs / 1000) * 1000 - 60_000;
+  const validUntil = validFrom + Math.min(s.guardParams.maxRangeMs, 600_000) - 1_000;
+  return { validFrom, validUntil };
+}
+
+interface SpendCommon {
+  walletUtxo: UTxO;
+  settingsUtxo: UTxO;
+  guardState: GuardState;
+  window: SpendWindow;
+  /** Signers: the agent, plus the approver for an escalated spend. */
+  signers: string[];
+}
+
+function walletSpend(
+  s: MandateScripts,
+  p: SpendCommon,
+  outflow: bigint,
+  payouts: PartEntry[],
+): { parts: PartEntry[]; next: GuardState } {
+  const g = s.guardParams;
+  const next = advance(
+    p.guardState,
+    g.buckets,
+    Math.floor(p.window.validFrom / g.bucketMs),
+    outflow,
+  );
+  return {
+    next,
+    parts: [
+      p.signers.map((keyHash) => guard.pubKey({ keyHash })),
+      s.spenders.map(invokeWithdrawalScript),
+      validity({ from: p.window.validFrom, until: p.window.validUntil }),
+      spend.plutus({
+        utxo: p.walletUtxo,
+        script: s.wallet,
+        redeemer: { data: walletSpendRedeemer() },
+      }),
+      referenceInput({ utxo: p.settingsUtxo }),
+      payouts,
+      output({
+        label: "wallet",
+        address: p.walletUtxo.output.address,
+        value: minusLovelace(p.walletUtxo.output.amount, outflow),
+        datum: { type: "inline", data: walletDatumToData(walletDatum(s, next)) },
+      }),
+    ],
+  };
+}
+
+/** Pay `amount` from the wallet to `to`. */
+export function payParts(
+  s: MandateScripts,
+  p: SpendCommon & { to: string; amount: bigint },
+): { parts: PartEntry[]; next: GuardState } {
+  return walletSpend(s, p, p.amount, [output({ address: p.to, value: lovelace(p.amount) })]);
+}
+
+/**
+ * Open a voucher channel of `amount` to `payee` (a payment key hash), closing
+ * after `timeout`. Returns the channel id the agent signs vouchers for.
+ */
+export function openChannelParts(
+  s: MandateScripts,
+  p: SpendCommon & {
+    payee: string;
+    agentVk: string;
+    walletTokenName: string;
+    amount: bigint;
+    timeout: number;
+  },
+): { parts: PartEntry[]; next: GuardState; datum: ChannelDatum } {
+  const datum: ChannelDatum = {
+    payee: p.payee,
+    agentVk: p.agentVk,
+    walletToken: p.walletTokenName,
+    channelId: channelIdOf(p.walletUtxo.input.txHash, p.walletUtxo.input.outputIndex),
+    claimed: 0n,
+    timeout: p.timeout,
+  };
+  const { parts, next } = walletSpend(s, p, p.amount, [
+    output({
+      address: s.channelAddress,
+      value: lovelace(p.amount),
+      datum: { type: "inline", data: channelDatumToData(datum) },
+    }),
+  ]);
+  return { parts, next, datum };
+}
+
+// ------------------------------------------------------------- channels
+
+/** The payee settles the latest voucher. */
+export function redeemVoucherParts(
+  s: MandateScripts,
+  p: { channelUtxo: UTxO; datum: ChannelDatum; voucher: Voucher; payeeAddress: string },
+): PartEntry[] {
+  const delta = p.voucher.cumulative - p.datum.claimed;
+  const remaining = lovelaceIn(p.channelUtxo) - delta;
+  return [
+    spend.plutus({
+      utxo: p.channelUtxo,
+      script: s.channel,
+      redeemer: { data: redeemRedeemer(p.voucher.cumulative, p.voucher.signature) },
+    }),
+    guard.pubKey({ keyHash: p.datum.payee }),
+    output({ address: p.payeeAddress, value: lovelace(delta) }),
+    remaining > 0n &&
+      output({
+        address: p.channelUtxo.output.address,
+        value: lovelace(remaining),
+        datum: {
+          type: "inline",
+          data: channelDatumToData({ ...p.datum, claimed: p.voucher.cumulative }),
+        },
+      }),
+  ];
+}
+
+/** After the timeout, anyone returns the remainder into the wallet. */
+export function closeChannelParts(
+  s: MandateScripts,
+  p: { channelUtxo: UTxO; walletUtxo: UTxO; guardState: GuardState; validFrom: number },
+): PartEntry[] {
+  return [
+    spend.plutus({
+      utxo: p.channelUtxo,
+      script: s.channel,
+      redeemer: { data: closeRedeemer() },
+    }),
+    validity({ from: p.validFrom }),
+    fundParts(s, p.walletUtxo, p.guardState, lovelaceIn(p.channelUtxo)),
+  ];
+}

@@ -81,6 +81,7 @@ pub fn key_address(key: ByteArray) -> Address {
 pub fn params() -> GuardParams {
   GuardParams {
     agent: agent(),
+    voucher_key: agent_vk,
     approver,
     cap: 100 * ada,
     bucket_ms: hour,
