@@ -16,7 +16,8 @@ import {
   walletDatumToData,
   walletDepositParts,
   walletDepositRedeemer,
-  walletMintParts,
+  authorizationParts,
+  walletMintRedeemer,
   walletUpdatePermissionsParts,
   walletSpendRedeemer,
   type VestingDatum,
@@ -33,6 +34,8 @@ import {
   validity,
   withdrawal,
   mConStr0,
+  mint,
+  resolveScriptHash,
 } from "@meshsdk/core";
 
 import {
@@ -85,22 +88,37 @@ export function launchSignerSetParts(p: {
   });
 }
 
-/** Mint the mandate wallet with the guard and fee cap registered as spenders. */
+/**
+ * Mint the mandate wallet with its spenders registered. The library's
+ * `walletMintParts` gives the new wallet output a fixed 1.5 ADA, which is
+ * below the minimum once the datum lists three spenders (about 1.54 ADA), so
+ * this builds the same mint from the library's own pieces with 2 ADA.
+ */
+export const WALLET_START_LOVELACE = 2_000_000n;
+
 export function createMandateParts(s: MandateScripts, p: {
   seedUtxo: UTxO;
   walletTokenName: string;
   owner: string;
   networkId: 0 | 1;
 }): PartEntry[] {
-  return walletMintParts({
-    script: s.wallet,
-    walletTokenName: p.walletTokenName,
-    seedUtxo: p.seedUtxo,
-    datum: walletDatum(s),
-    admin: { kind: "key", hash: p.owner },
-    registerScripts: s.spenders,
-    networkId: p.networkId,
-  });
+  const policyId = resolveScriptHash(s.wallet.code, s.wallet.version);
+  return [
+    authorizationParts({ kind: "key", hash: p.owner }, undefined),
+    s.spenders.map(registerWithdrawalScript),
+    mint.plutus({
+      script: s.wallet,
+      redeemer: { data: (tx) => walletMintRedeemer(tx.output("wallet")) },
+      assets: { [p.walletTokenName]: 1n },
+    }),
+    spend.pubKey({ utxo: p.seedUtxo }),
+    output({
+      label: "wallet",
+      address: s.walletAddress,
+      value: { lovelace: WALLET_START_LOVELACE, [policyId + p.walletTokenName]: 1n },
+      datum: { type: "inline", data: walletDatumToData(walletDatum(s)) },
+    }),
+  ];
 }
 
 /**

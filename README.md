@@ -118,6 +118,12 @@ Cardano's extended UTxO model fits this well:
 | Linear vesting (lock, claim with a script beneficiary) | ContractsLibrary, unmodified | The working-capital stream; `refill_router` is its beneficiary |
 | e2e devnet harness | ContractsLibrary `offchain/meshjs/e2e/src/devnet.ts` (Apache-2.0) | Adapted as `off-chain/src/devnet.ts`, credited in its header |
 
+One thing we build ourselves from the library's pieces: `walletMintParts`
+gives a new wallet output a fixed 1.5 ADA, which is below the minimum once the
+wallet's datum lists three spenders (about 1.54 ADA). `createMandateParts`
+assembles the same mint (`authorizationParts`, `registerWithdrawalScript`,
+`walletMintRedeemer`, `walletDatumToData`) with 2 ADA.
+
 New code is the three validators in `on-chain/validators/`, their library in
 `on-chain/lib/mandate/`, the SDK in `off-chain/src/`, the agent tools in
 `off-chain/src/agent/` and the console in `frontend/`.
