@@ -7,7 +7,11 @@
 ////   2. a rolling velocity cap: the wallet's lovelace outflow over the last
 ////      `buckets * bucket_ms` may exceed `cap` only if the approver co-signs;
 ////   3. an agent session: after `session_expiry` the agent alone cannot spend;
-////   4. channel opens: at most one `voucher_channel` output, whose whole datum
+////   4. recipients: every lovelace that leaves the wallet reaches an
+////      allow-listed payee or a channel; nothing leaves as a deposit or
+////      donation (the library's `no_hidden_outflows`). Fee-sponsor change is
+////      not wallet money and is not restricted;
+////   5. channel opens: at most one `voucher_channel` output, whose whole datum
 ////      is pinned (allow-listed payee, the agent's key, this wallet as the
 ////      return wallet, nothing claimed, a deterministic id, a bounded timeout).
 ////
@@ -18,12 +22,15 @@ use aiken/cbor
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, blake2b_224, blake2b_256}
 use aiken/interval.{Finite}
-use cardano/address.{Address, Credential, Script}
+use cardano/address.{Address, Credential, Script, VerificationKey}
 use cardano/assets.{AssetName}
 use cardano/certificate.{Certificate}
 use cardano/transaction.{InlineDatum, Input, Output, Transaction}
 use contracts_library/smart_wallet/checks.{sum_at_credential}
 use contracts_library/smart_wallet/withdrawal
+use contracts_library/smart_wallet/withdrawal_scripts/hidden_outflow_logic.{
+  no_hidden_outflows,
+}
 use mandate/types.{ChannelDatum, GuardParams, GuardState}
 use mandate/fixtures.{
   ada, approver, attacker, channel_datum, channel_output, guard_hash, hour,
@@ -105,8 +112,30 @@ pub fn validate_spend(
         upper <= p.session_expiry,
       },
     },
+    // Wallet money only reaches allow-listed payees or the pinned channel.
+    // (In + sponsor = payees + others + fee, so others < sponsor: nobody
+    // else can receive a single lovelace of the wallet's.)
+    allowed_paid(self, p) >= outflow,
+    no_hidden_outflows(self),
     channel_opens_valid(self, wallet, wallet_token_name, p, lower, upper),
   }
+}
+
+/// Lovelace paid to allow-listed payees and to the channel script.
+fn allowed_paid(self: Transaction, p: GuardParams) -> Int {
+  list.foldl(
+    self.outputs,
+    0,
+    fn(o, acc) {
+      if list.has(p.payees, o.address) || o.address.payment_credential == Script(
+        p.channel_hash,
+      ) {
+        acc + assets.lovelace_of(o.value)
+      } else {
+        acc
+      }
+    },
+  )
 }
 
 /// Lovelace that leaves the wallet in this transaction.
@@ -154,7 +183,10 @@ pub fn channel_opens_valid(
         },
         channel.reference_script == None,
         list.length(assets.flatten(channel.value)) == 1,
-        list.has(p.channel_payees, d.payee),
+        list.any(
+          p.payees,
+          fn(a) { a.payment_credential == VerificationKey(d.payee) },
+        ),
         blake2b_224(d.agent_vk) == p.agent,
         d.wallet_token == wallet_token_name,
         d.claimed == 0,
@@ -272,6 +304,55 @@ test state_reset_by_spender_rejected() fail {
       [
         pay(payee, 30 * ada),
         wallet_output(970 * ada, velocity.initial(6)),
+      ],
+      t0,
+      t0 + 600_000,
+      [fixtures.agent()],
+    ),
+  )
+}
+
+test prompt_injected_payout_to_unlisted_address_rejected() fail {
+  let before = velocity.initial(6)
+  let after = velocity.advance(before, 6, t0 / hour, 30 * ada)
+  run(
+    fixtures.tx(
+      [wallet_input(1_000 * ada, before)],
+      [pay(attacker, 30 * ada), wallet_output(970 * ada, after)],
+      t0,
+      t0 + 600_000,
+      [fixtures.agent()],
+    ),
+  )
+}
+
+test payout_split_between_payee_and_attacker_rejected() fail {
+  let before = velocity.initial(6)
+  let after = velocity.advance(before, 6, t0 / hour, 30 * ada)
+  run(
+    fixtures.tx(
+      [wallet_input(1_000 * ada, before)],
+      [pay(payee, 20 * ada), pay(attacker, 10 * ada), wallet_output(970 * ada, after)],
+      t0,
+      t0 + 600_000,
+      [fixtures.agent()],
+    ),
+  )
+}
+
+test fee_sponsor_change_is_not_a_payout() {
+  // The agent's own UTxO pays the fee and takes its change back.
+  let before = velocity.initial(6)
+  let after = velocity.advance(before, 6, t0 / hour, 30 * ada)
+  let sponsor =
+    Input { output_reference: ref(1), output: pay(fixtures.agent(), 5 * ada) }
+  run(
+    fixtures.tx(
+      [wallet_input(1_000 * ada, before), sponsor],
+      [
+        pay(payee, 30 * ada),
+        pay(fixtures.agent(), 4 * ada),
+        wallet_output(970 * ada, after),
       ],
       t0,
       t0 + 600_000,

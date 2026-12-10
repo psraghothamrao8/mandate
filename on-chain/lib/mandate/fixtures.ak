@@ -88,7 +88,7 @@ pub fn params() -> GuardParams {
     max_range_ms: 900_000,
     session_expiry: 1_000 * hour,
     channel_hash,
-    channel_payees: [payee],
+    payees: [key_address(payee)],
     min_ttl: hour,
     max_ttl: 168 * hour,
   }

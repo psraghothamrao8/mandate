@@ -2,6 +2,7 @@
 //// off-chain encoders (off-chain/src/mandate/datum.ts mirrors them).
 
 use aiken/crypto.{VerificationKeyHash}
+use cardano/address.{Address}
 use cardano/assets.{AssetName}
 
 /// Mutable state of the `mandate_guard` spender script, stored under its own
@@ -64,8 +65,9 @@ pub type GuardParams {
   session_expiry: Int,
   /// Script hash of this wallet's `voucher_channel` validator.
   channel_hash: ByteArray,
-  /// Payees the agent may open channels to (payment key hashes).
-  channel_payees: List<VerificationKeyHash>,
+  /// The only addresses wallet funds may reach (besides channels). A channel
+  /// may be opened to the payment key of any of them.
+  payees: List<Address>,
   /// A new channel must stay open at least this long after the spend, in ms.
   min_ttl: Int,
   /// ...and at most this long, in ms.
