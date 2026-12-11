@@ -4,6 +4,8 @@
 
 **Spending mandates for AI agents, enforced by the Cardano ledger.**
 
+**Demo video (2:13):** https://youtu.be/8L9Hhz1Ames
+
 An AI agent that can pay for things is useful. An AI agent that can be talked
 into paying for the wrong things is a liability. Today the only thing standing
 between a prompt injection and an agent's wallet is the agent's own software.
