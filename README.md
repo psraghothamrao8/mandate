@@ -4,7 +4,7 @@
 
 **Spending mandates for AI agents, enforced by the Cardano ledger.**
 
-**Demo film (2:40):** https://youtu.be/DEhSMsdE1B8
+**Demo film (2:24, with voice-over):** https://youtu.be/tk6tZ2PJFCQ
 
 **Live console (reads the real preprod wallet, runs the attack lab in your browser):** https://mandate-console-eight.vercel.app
 
