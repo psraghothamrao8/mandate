@@ -36,6 +36,8 @@ export default defineConfig({
   },
   server: { port: 5173, fs: { allow: [".."] }, proxy: { "/koios": koios } },
   preview: { port: 5173, proxy: { "/koios": koios } },
-  build: { target: "es2022" },
+  // Some Cardano libraries ship CommonJS with circular requires; strict mode
+  // keeps their evaluation order right in the production bundle.
+  build: { target: "es2022", commonjsOptions: { strictRequires: true, transformMixedEsModules: true } },
   optimizeDeps: { esbuildOptions: { target: "es2022" } },
 });

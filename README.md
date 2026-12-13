@@ -6,6 +6,8 @@
 
 **Demo film (2:40):** https://youtu.be/DEhSMsdE1B8
 
+**Live console (reads the real preprod wallet, runs the attack lab in your browser):** https://mandate-console-eight.vercel.app
+
 An AI agent that can pay for things is useful. An AI agent that can be talked
 into paying for the wrong things is a liability. Today the only thing standing
 between a prompt injection and an agent's wallet is the agent's own software.
