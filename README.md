@@ -228,6 +228,26 @@ voucher and early close by `voucher_channel`; the refill spoof by
   the other two came back refused by `mandate_guard`, not on the allow-list
   and over the rolling cap, and the model reported why.
 
+## How we tested it
+
+No company or customer has used MANDATE yet, and we do not claim otherwise.
+This is what was done instead, and every item can be checked:
+
+- **Contract and SDK tests:** 149 Aiken checks (unit, negative and property
+  tests) and the SDK's unit tests, run by `just test`.
+- **End to end on a local devnet:** a Yaci devnet suite drives the whole
+  lifecycle with real transactions, and each attack is asserted to be rejected
+  by the script that should stop it. CI runs this on every push (the badge at
+  the top).
+- **Live on preprod:** the contracts are deployed on the Cardano preprod test
+  network. 9 attacks were evaluated against the live UTxOs, and all 9 were
+  rejected by the right validator (`deployments/preprod-evidence.json`). The
+  console's attack lab replays them in your browser.
+- **A simulated team:** a research agent with a daily budget buys data from a
+  paid API through a voucher channel, and an LLM agent over MCP tried a valid
+  payment and two bad ones: one passed, two were refused. This is a simulation
+  with test ADA, not a real customer.
+
 ## Run it
 
 Needs Linux or macOS (or WSL), [just](https://github.com/casey/just), Node 22+,

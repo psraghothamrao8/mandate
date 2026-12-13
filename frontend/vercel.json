@@ -1,0 +1,8 @@
+{
+  "installCommand": "npm --prefix ../off-chain ci --no-fund --no-audit && npm ci --no-fund --no-audit",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/koios/:path*", "destination": "https://preprod.koios.rest/api/v1/:path*" }
+  ]
+}
